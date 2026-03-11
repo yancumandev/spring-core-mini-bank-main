@@ -23,9 +23,7 @@ public class AccountCloseCommand implements OperationCommand {
     @Override
     public void execute() {
         int accountId = consoleInput.readPositiveInt("Enter account id to close:", "account id");
-        var closedAccount = accountService.closeAccount(accountId);
-        var user = userService.findUserById(closedAccount.getUserId());
-        user.getAccountList().remove(closedAccount);
+        accountService.closeAccount(accountId);
         System.out.println("Account " + accountId + " closed.");
     }
 

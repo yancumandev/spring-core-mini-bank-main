@@ -1,55 +1,66 @@
 package sorokin.java.course.user;
 
+import org.hibernate.Session;
+import org.hibernate.SessionFactory;
 import org.springframework.stereotype.Component;
+import sorokin.java.course.TransactionalHelper;
 import sorokin.java.course.account.AccountService;
-import sorokin.java.course.user.User;
 
 import java.util.*;
 
 @Component
 public class UserService {
 
-    private int idCounter;
-    private final Map<Integer, User> userMap;
-    private final Set<String> takenLogins;
     private final AccountService accountService;
+    private final TransactionalHelper transactionalHelper;
 
-    public UserService(AccountService accountService) {
-        this.idCounter = 0;
-        this.userMap = new HashMap<>();
-        this.takenLogins = new HashSet<>();
+    public UserService(AccountService accountService, TransactionalHelper transactionalHelper, SessionFactory sessionFactory) {
         this.accountService = accountService;
+        this.transactionalHelper = transactionalHelper;
     }
 
     public User createUser(String login) {
         String normalizedLogin = validateLogin(login);
-        if (takenLogins.contains(normalizedLogin)) {
-            throw new IllegalArgumentException("User already exists with login=%s".formatted(normalizedLogin));
+
+        Optional<User> UserNameBusy = findUserByLogin(normalizedLogin);
+        if (UserNameBusy.isPresent()) {
+            throw new IllegalArgumentException("login already exists: " + normalizedLogin);
         }
 
-        idCounter++;
-        var user = new User(idCounter, normalizedLogin, new ArrayList<>());
-        var defaultAccount = accountService.createAccount(user);
-        user.getAccountList().add(defaultAccount);
-
-        userMap.put(idCounter, user);
-        takenLogins.add(normalizedLogin);
-        return user;
+        return transactionalHelper.executeInTransactional(session -> {
+            User NewUser = new User(normalizedLogin);
+            session.persist(NewUser);
+            var account = accountService.createAccount(NewUser);
+            NewUser.getAccountList().add(account);
+            return NewUser;
+        });
     }
 
-    public User findUserById(Integer id) {
-        if (id == null || id <= 0) {
-            throw new IllegalArgumentException("user id must be > 0");
-        }
-        var user = userMap.get(id);
-        if (user == null) {
-            throw new IllegalArgumentException("No such user with id=%s".formatted(id));
-        }
-        return user;
+    public Optional<User> findUserByLogin(String login) {
+        return transactionalHelper.executeInTransactional(session ->
+                session.createQuery(
+                                "select u from User u where u.login = :login",
+                                User.class
+                        )
+                        .setParameter("login", login)
+                        .uniqueResultOptional()
+        );
+    }
+
+    public Optional<User> findUserById(Long id) {
+        return transactionalHelper.executeInTransactional(session ->
+                Optional.ofNullable(session.get(User.class, id))
+        );
     }
 
     public List<User> findAll() {
-        return userMap.values().stream().toList();
+        return transactionalHelper.executeInTransactional(session ->
+                session.createQuery("""
+                        select distinct u
+                        from User u
+                        left join fetch u.accountList
+                        """, User.class).list()
+        );
     }
 
     private String validateLogin(String login) {
