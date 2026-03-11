@@ -22,6 +22,11 @@ public class UserService {
     public User createUser(String login) {
         String normalizedLogin = validateLogin(login);
 
+        Optional<User> UserNameBusy = findUserByLogin(normalizedLogin);
+        if (UserNameBusy.isPresent()) {
+            throw new IllegalArgumentException("login already exists: " + normalizedLogin);
+        }
+
         return transactionalHelper.executeInTransactional(session -> {
             User NewUser = new User(normalizedLogin);
             session.persist(NewUser);
@@ -31,7 +36,18 @@ public class UserService {
         });
     }
 
-    public Optional<User> findUserById(Integer id) {
+    public Optional<User> findUserByLogin(String login) {
+        return transactionalHelper.executeInTransactional(session ->
+                session.createQuery(
+                                "select u from User u where u.login = :login",
+                                User.class
+                        )
+                        .setParameter("login", login)
+                        .uniqueResultOptional()
+        );
+    }
+
+    public Optional<User> findUserById(Long id) {
         return transactionalHelper.executeInTransactional(session ->
                 Optional.ofNullable(session.get(User.class, id))
         );
@@ -40,10 +56,10 @@ public class UserService {
     public List<User> findAll() {
         return transactionalHelper.executeInTransactional(session ->
                 session.createQuery("""
-                    select distinct u
-                    from User u
-                    left join fetch u.accountList
-                    """, User.class).list()
+                        select distinct u
+                        from User u
+                        left join fetch u.accountList
+                        """, User.class).list()
         );
     }
 
